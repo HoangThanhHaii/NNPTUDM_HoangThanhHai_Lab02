@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Post Management</title>
+    <style>
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            background: #f4f6f8;
+            padding: 30px;
+        }
+
+        h2 {
+            margin-bottom: 15px;
+        }
+
+        .form {
+            background: white;
+            padding: 15px;
+            border-radius: 6px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+            width: 600px;
+            margin-bottom: 20px;
+        }
+
+        .form input {
+            padding: 6px;
+            margin-right: 10px;
+            width: 180px;
+        }
+
+        .form button {
+            padding: 6px 14px;
+            cursor: pointer;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+        }
+
+        th {
+            background: #2c7be5;
+            color: white;
+            padding: 10px;
+        }
+
+        td {
+            padding: 8px;
+            border-bottom: 1px solid #ddd;
+            vertical-align: top;
+        }
+
+        tr:hover {
+            background: #f1f5ff;
+        }
+
+        .deleted {
+            text-decoration: line-through;
+            color: gray;
+            background: #fafafa;
+        }
+
+        .comment {
+            font-size: 13px;
+            margin: 4px 0;
+        }
+
+        .comment button {
+            font-size: 11px;
+            margin-left: 5px;
+            cursor: pointer;
+        }
+
+        .comment-input {
+            margin-top: 6px;
+        }
+
+        .comment-input input {
+            padding: 4px;
+            width: 70%;
+        }
+
+        .comment-input button {
+            padding: 4px 8px;
+        }
+
+        .btn-delete {
+            background: #dc3545;
+            color: white;
+            border: none;
+            padding: 6px 10px;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+
+        .btn-delete:hover {
+            background: #b52a37;
+        }
+    </style>
+</head>
+<body>
+
+<h2>📌 Quản lý bài viết</h2>
+
+<div class="form">
+    <input id="title_txt" placeholder="Tiêu đề">
+    <input id="view_txt" placeholder="Lượt xem">
+    <button onclick="Save()">➕ Thêm</button>
+</div>
+
+<table>
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Title</th>
+            <th>Views</th>
+            <th>Comments</th>
+            <th>Action</th>
+        </tr>
+    </thead>
+    <tbody id="postBody"></tbody>
+</table>
+
+<script>
+const POST_API = "http://localhost:3000/posts";
+const COMMENT_API = "http://localhost:3000/comments";
+
+/* ================= LOAD POSTS ================= */
+async function LoadData() {
+    let res = await fetch(POST_API);
+    let posts = await res.json();
+
+    let tbody = document.getElementById("postBody");
+    tbody.innerHTML = "";
+
+    for (let p of posts) {
+        let tr = document.createElement("tr");
+        if (p.isDeleted) tr.classList.add("deleted");
+
+        let comments = await GetComments(p.id);
+        let commentHtml = comments.map(c =>
+            `<div class="comment">
+                • ${c.text}
+                <button onclick="EditComment('${c.id}')">✏</button>
+                <button onclick="DeleteComment('${c.id}')">🗑</button>
+            </div>`
+        ).join("");
+
+        tr.innerHTML = `
+            <td>${p.id}</td>
+            <td>${p.title}</td>
+            <td>${p.views}</td>
+            <td>
+                ${commentHtml}
+                <div class="comment-input">
+                    <input id="cmt_${p.id}" placeholder="Thêm comment...">
+                    <button onclick="AddComment('${p.id}')">➕</button>
+                </div>
+            </td>
+            <td>
+                <button class="btn-delete" onclick="SoftDelete('${p.id}')">
+                    Xoá
+                </button>
+            </td>
+        `;
+
+        tbody.appendChild(tr);
+    }
+}
+
+/* ================= CREATE POST ================= */
+async function Save() {
+    let title = title_txt.value;
+    let views = view_txt.value;
+
+    let res = await fetch(POST_API);
+    let posts = await res.json();
+
+    let maxId = 0;
+    posts.forEach(p => {
+        let n = Number(p.id);
+        if (n > maxId) maxId = n;
+    });
+
+    let newPost = {
+        id: String(maxId + 1),
+        title,
+        views,
+        isDeleted: false
+    };
+
+    await fetch(POST_API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newPost)
+    });
+
+    title_txt.value = "";
+    view_txt.value = "";
+    LoadData();
+}
+
+/* ================= SOFT DELETE POST ================= */
+async function SoftDelete(id) {
+    await fetch(`${POST_API}/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isDeleted: true })
+    });
+    LoadData();
+}
+
+/* ================= COMMENTS CRUD ================= */
+async function GetComments(postId) {
+    let res = await fetch(`${COMMENT_API}?postId=${postId}`);
+    return await res.json();
+}
+
+async function AddComment(postId) {
+    let input = document.getElementById(`cmt_${postId}`);
+    let text = input.value;
+    if (!text) return;
+
+    await fetch(COMMENT_API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, postId })
+    });
+
+    input.value = "";
+    LoadData();
+}
+
+async function EditComment(id) {
+    let newText = prompt("Nhập nội dung mới:");
+    if (!newText) return;
+
+    await fetch(`${COMMENT_API}/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: newText })
+    });
+    LoadData();
+}
+
+async function DeleteComment(id) {
+    await fetch(`${COMMENT_API}/${id}`, { method: "DELETE" });
+    LoadData();
+}
+
+/* ================= INIT ================= */
+LoadData();
+</script>
+
+</body>
+</html>
